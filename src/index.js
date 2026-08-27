@@ -19,6 +19,7 @@ const calendarRouter = require("./routers/calendarRouter");
 const strideDocRouter = require("./routers/strideDocRouter");
 const quoteInquiryRouter = require("./routers/quoteInquiryRouter");
 const meetingRequestRouter = require("./routers/meetingRequestRouter");
+const vectorizeRouter = require("./routers/vectorizeRouter");
 
 dotenv.config();
 const app = express();
@@ -77,6 +78,7 @@ app.use("/api/admin", calendarRouter);
 app.use("/api/admin", strideDocRouter);
 app.use("/api/admin", quoteInquiryRouter);
 app.use("/api/admin", meetingRequestRouter);
+app.use("/api/tools", vectorizeRouter);
 
 const PORT = process.env.PORT || 3000;
 const server = app.listen(PORT, "0.0.0.0", () => {
