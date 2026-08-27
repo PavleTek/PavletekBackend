@@ -24,19 +24,133 @@ function getAdminPageUrl() {
   );
 }
 
+function escapeHtml(value) {
+  if (value == null) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function isPresent(value) {
+  if (value == null) return false;
+  if (typeof value === "boolean") return true;
+  if (typeof value === "number") return !Number.isNaN(value);
+  if (Array.isArray(value)) return value.length > 0;
+  if (typeof value === "string") return value.trim().length > 0;
+  return true;
+}
+
+function formatMultiline(value) {
+  return escapeHtml(value).replace(/\r\n|\r|\n/g, "<br>");
+}
+
+function formatEnum(value, map) {
+  if (!isPresent(value)) return "";
+  const key = String(value);
+  return map[key] || key.replace(/_/g, " ");
+}
+
+const PROJECT_TYPE_LABELS = {
+  new_build: "New build",
+  existing: "Existing product",
+  audit: "Audit",
+  staff_augmentation: "Staff augmentation",
+};
+
+const PROJECT_CATEGORY_LABELS = {
+  web: "Web",
+  mobile: "Mobile",
+  saas: "SaaS",
+  api: "API",
+  devops: "DevOps",
+};
+
+const CONTACT_METHOD_LABELS = {
+  email: "Email",
+  whatsapp: "WhatsApp",
+  telegram: "Telegram",
+  signal: "Signal",
+};
+
+const URGENCY_LABELS = {
+  flexible: "Flexible",
+  "1_3": "1–3 months",
+  "3_6": "3–6 months",
+  "6_plus": "6+ months",
+};
+
+const BUDGET_RANGE_LABELS = {
+  lt_5k: "Under $5k",
+  "5k_15k": "$5k–$15k",
+  "15k_50k": "$15k–$50k",
+  "50k_150k": "$50k–$150k",
+  "150k_500k": "$150k–$500k",
+  "150k_plus": "$150k+",
+  "1m_plus": "$1M+",
+  unknown: "Unknown / not sure",
+};
+
+function fieldHtml(label, rawValue, { multiline = false, mapped = null } = {}) {
+  if (!isPresent(rawValue)) return "";
+  const display = mapped
+    ? formatEnum(rawValue, mapped)
+    : multiline
+      ? formatMultiline(rawValue)
+      : escapeHtml(rawValue);
+  if (!isPresent(display)) return "";
+  return `
+      <div class="field">
+        <span class="label">${escapeHtml(label)}</span>
+        <div class="value">${display}</div>
+      </div>`;
+}
+
+function listFieldHtml(label, items) {
+  if (!Array.isArray(items) || items.length === 0) return "";
+  const bullets = items
+    .map((item) => String(item).trim())
+    .filter(Boolean)
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join("");
+  if (!bullets) return "";
+  return `
+      <div class="field">
+        <span class="label">${escapeHtml(label)}</span>
+        <div class="value"><ul class="value-list">${bullets}</ul></div>
+      </div>`;
+}
+
+function sectionHtml(title, fieldsHtml) {
+  if (!fieldsHtml || !fieldsHtml.trim()) return "";
+  return `
+    <h2 class="section-title">${escapeHtml(title)}</h2>
+    <div class="field-group">${fieldsHtml}</div>`;
+}
+
+function attachmentNames(attachments = []) {
+  return attachments
+    .map((file) => file?.originalname || file?.fileName || file?.name || file?.filename)
+    .filter((name) => typeof name === "string" && name.trim().length > 0);
+}
+
 /**
  * Loads the notification configuration from the database.
  * Returns null if notifications are disabled or misconfigured.
  */
 async function loadNotificationConfig() {
   try {
-    const config = await prisma.configuration.findFirst({
-      include: {
-        // notificationEmailSenderId is a field on Configuration, but we need the email
-      }
-    });
+    const config = await prisma.configuration.findFirst();
 
-    if (!config || !config.inquiriesNotificationEmail || !config.notificationEmailSenderId) {
+    const recipientEmails = Array.isArray(config?.inquiriesNotificationEmails)
+      ? config.inquiriesNotificationEmails
+          .map((email) => (typeof email === "string" ? email.trim() : ""))
+          .filter(Boolean)
+      : [];
+
+    if (!config || recipientEmails.length === 0 || !config.notificationEmailSenderId) {
       return null;
     }
 
@@ -45,17 +159,17 @@ async function loadNotificationConfig() {
     });
 
     if (!sender) {
-      console.warn('[notify] Notification sender not found in database');
+      console.warn("[notify] Notification sender not found in database");
       return null;
     }
 
     return {
-      recipientEmail: config.inquiriesNotificationEmail,
+      recipientEmails,
       fromEmail: sender.email,
-      appName: config.appName || 'PavleTek'
+      appName: config.appName || "PavleTek"
     };
   } catch (error) {
-    console.error('[notify] Failed to load notification config:', error);
+    console.error("[notify] Failed to load notification config:", error);
     return null;
   }
 }
@@ -65,7 +179,7 @@ async function loadNotificationConfig() {
  */
 function getHtmlWrapper(content, title, ctaLink, ctaText) {
   const landingPageUrl = getLandingPageUrl();
-  
+
   return `
     <!DOCTYPE html>
     <html>
@@ -114,8 +228,20 @@ function getHtmlWrapper(content, title, ctaLink, ctaText) {
           color: #0e1330;
           margin-bottom: 32px;
         }
+        .section-title {
+          font-family: 'Space Grotesk', 'Inter', sans-serif;
+          font-size: 14px;
+          font-weight: 600;
+          text-transform: uppercase;
+          letter-spacing: 0.06em;
+          color: #1e1a78;
+          margin: 24px 0 10px 0;
+        }
+        .section-title:first-child {
+          margin-top: 0;
+        }
         .field-group {
-          margin-bottom: 24px;
+          margin-bottom: 8px;
           padding: 20px;
           background-color: #f7fafa;
           border-radius: 16px;
@@ -139,6 +265,11 @@ function getHtmlWrapper(content, title, ctaLink, ctaText) {
         .value {
           font-size: 14px;
           color: #0e1330;
+          word-break: break-word;
+        }
+        .value-list {
+          margin: 0;
+          padding-left: 18px;
         }
         .cta-container {
           text-align: center;
@@ -177,7 +308,7 @@ function getHtmlWrapper(content, title, ctaLink, ctaText) {
             <div class="cta-container">
               <a href="${ctaLink}" class="cta-button">${ctaText}</a>
             </div>
-          ` : ''}
+          ` : ""}
         </div>
         <div class="footer">
           &copy; ${new Date().getFullYear()} PavleTek. All rights reserved.
@@ -185,6 +316,88 @@ function getHtmlWrapper(content, title, ctaLink, ctaText) {
       </div>
     </body>
     </html>
+  `;
+}
+
+function buildQuoteSummaryHtml(inquiry, attachments = []) {
+  const contactFields = [
+    fieldHtml("Client Name", inquiry.fullName),
+    fieldHtml("Company", inquiry.company),
+    fieldHtml("Role", inquiry.role),
+    fieldHtml("Email", inquiry.email),
+    fieldHtml("Phone", inquiry.phone),
+    fieldHtml("Timezone", inquiry.timezone),
+    fieldHtml("Preferred contact", inquiry.contactMethod, { mapped: CONTACT_METHOD_LABELS }),
+    fieldHtml("Best time to contact", inquiry.contactTime),
+  ].join("");
+
+  const projectFields = [
+    fieldHtml("Project Name", inquiry.projectName),
+    fieldHtml("Project Type", inquiry.projectType, { mapped: PROJECT_TYPE_LABELS }),
+    fieldHtml("Project Category", inquiry.projectCategory, { mapped: PROJECT_CATEGORY_LABELS }),
+  ].join("");
+
+  const scopeFields = [
+    fieldHtml("Description", inquiry.description, { multiline: true }),
+    fieldHtml("Goals", inquiry.goals, { multiline: true }),
+    fieldHtml("Users", inquiry.users, { multiline: true }),
+    fieldHtml("Metrics", inquiry.metrics, { multiline: true }),
+    listFieldHtml("Key features", inquiry.keyFeatures),
+  ].join("");
+
+  const techFields = listFieldHtml("Technologies", inquiry.technologyIds);
+
+  const timelineFields = [
+    fieldHtml("Start date", inquiry.startDate),
+    fieldHtml("End date", inquiry.endDate),
+    fieldHtml("Urgency", inquiry.urgency, { mapped: URGENCY_LABELS }),
+    inquiry.deadlineHard ? fieldHtml("Hard deadline", "Yes") : "",
+  ].join("");
+
+  const budgetFields = [
+    fieldHtml("Budget range", inquiry.budgetRange, { mapped: BUDGET_RANGE_LABELS }),
+    fieldHtml("Funding source", inquiry.fundingSource),
+  ].join("");
+
+  const isStaffAug = inquiry.projectType === "staff_augmentation";
+  const staffFields = isStaffAug
+    ? [
+        fieldHtml("Engineers needed", inquiry.engineerCount),
+        inquiry.seniorityJunior > 0 ? fieldHtml("Junior", inquiry.seniorityJunior) : "",
+        inquiry.seniorityMid > 0 ? fieldHtml("Mid", inquiry.seniorityMid) : "",
+        inquiry.senioritySenior > 0 ? fieldHtml("Senior", inquiry.senioritySenior) : "",
+        inquiry.seniorityLead > 0 ? fieldHtml("Lead", inquiry.seniorityLead) : "",
+        fieldHtml("Required skills", inquiry.requiredSkills, { multiline: true }),
+      ].join("")
+    : "";
+
+  const existingFields = [
+    fieldHtml("Repository URL", inquiry.repoUrl),
+    fieldHtml("Current stack", inquiry.currentStack, { multiline: true }),
+    fieldHtml("Pain points", inquiry.painPoints, { multiline: true }),
+  ].join("");
+
+  const names = attachmentNames(attachments);
+  const extrasFields = [
+    inquiry.ndaRequested ? fieldHtml("NDA requested", "Yes") : "",
+    fieldHtml("Referral", inquiry.referral),
+    fieldHtml("Notes", inquiry.notes, { multiline: true }),
+    names.length > 0
+      ? listFieldHtml("Attachments", names)
+      : fieldHtml("Attachments", "None"),
+  ].join("");
+
+  return `
+    <p>A new quote inquiry has been submitted through the landing page. Here is the full summary:</p>
+    ${sectionHtml("Contact", contactFields)}
+    ${sectionHtml("Project", projectFields)}
+    ${sectionHtml("Scope", scopeFields)}
+    ${sectionHtml("Technologies", techFields)}
+    ${sectionHtml("Timeline", timelineFields)}
+    ${sectionHtml("Budget", budgetFields)}
+    ${sectionHtml("Staff augmentation", staffFields)}
+    ${sectionHtml("Existing product / audit", existingFields)}
+    ${sectionHtml("Extras", extrasFields)}
   `;
 }
 
@@ -198,61 +411,21 @@ async function sendQuoteInquiryNotification(inquiry, attachments = []) {
   const adminUrl = getAdminPageUrl();
   const ctaLink = `${adminUrl}/submissions?tab=inquiries&id=${inquiry.id}`;
 
-  const projectNameDisplay =
-    inquiry.projectName && String(inquiry.projectName).trim()
-      ? inquiry.projectName
-      : '—';
-
-  const fieldsHtml = `
-    <div class="field-group">
-      <div class="field">
-        <span class="label">Project Name</span>
-        <div class="value">${projectNameDisplay}</div>
-      </div>
-      <div class="field">
-        <span class="label">Client Name</span>
-        <div class="value">${inquiry.fullName}</div>
-      </div>
-      <div class="field">
-        <span class="label">Email</span>
-        <div class="value">${inquiry.email}</div>
-      </div>
-      ${inquiry.company ? `
-        <div class="field">
-          <span class="label">Company</span>
-          <div class="value">${inquiry.company}</div>
-        </div>
-      ` : ''}
-      <div class="field">
-        <span class="label">Project Type</span>
-        <div class="value">${inquiry.projectType}</div>
-      </div>
-      <div class="field">
-        <span class="label">Budget Range</span>
-        <div class="value">${inquiry.budgetRange}</div>
-      </div>
-      <div class="field">
-        <span class="label">Attachments</span>
-        <div class="value">${attachments.length > 0 ? `${attachments.length} file(s)` : 'None'}</div>
-      </div>
-    </div>
-  `;
-
   const html = getHtmlWrapper(
-    `<p>A new quote inquiry has been submitted through the landing page. Here is a summary:</p>${fieldsHtml}`,
-    'New Quote Inquiry',
+    buildQuoteSummaryHtml(inquiry, attachments),
+    "New Quote Inquiry",
     ctaLink,
-    'View Full Inquiry'
+    "View Full Inquiry"
   );
 
   const subjectProject =
     inquiry.projectName && String(inquiry.projectName).trim()
       ? inquiry.projectName.trim()
-      : 'No project name';
+      : "No project name";
 
   return sendEmail({
     fromEmail: config.fromEmail,
-    toEmails: [config.recipientEmail],
+    toEmails: config.recipientEmails,
     subject: `[${config.appName}] New Quote Inquiry: ${subjectProject}`,
     content: html,
     isHtml: true
@@ -271,33 +444,22 @@ async function sendMeetingRequestNotification(request) {
 
   const fieldsHtml = `
     <div class="field-group">
-      <div class="field">
-        <span class="label">Client Name</span>
-        <div class="value">${request.fullName}</div>
-      </div>
-      <div class="field">
-        <span class="label">Email</span>
-        <div class="value">${request.email}</div>
-      </div>
-      ${request.message ? `
-        <div class="field">
-          <span class="label">Message</span>
-          <div class="value">${request.message}</div>
-        </div>
-      ` : ''}
+      ${fieldHtml("Client Name", request.fullName)}
+      ${fieldHtml("Email", request.email)}
+      ${fieldHtml("Message", request.message, { multiline: true })}
     </div>
   `;
 
   const html = getHtmlWrapper(
     `<p>A new meeting request has been submitted through the landing page. Here is a summary:</p>${fieldsHtml}`,
-    'New Meeting Request',
+    "New Meeting Request",
     ctaLink,
-    'View Request Details'
+    "View Request Details"
   );
 
   return sendEmail({
     fromEmail: config.fromEmail,
-    toEmails: [config.recipientEmail],
+    toEmails: config.recipientEmails,
     subject: `[${config.appName}] New Meeting Request from ${request.fullName}`,
     content: html,
     isHtml: true

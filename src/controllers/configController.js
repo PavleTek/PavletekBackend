@@ -57,7 +57,7 @@ const getConfig = async (req, res) => {
         appName: config.appName || 'Application',
         recoveryEmailSenderId: config.recoveryEmailSenderId,
         recoveryEmailSender: recoveryEmailSender,
-        inquiriesNotificationEmail: config.inquiriesNotificationEmail,
+        inquiriesNotificationEmails: config.inquiriesNotificationEmails || [],
         notificationEmailSenderId: config.notificationEmailSenderId,
         notificationEmailSender: notificationEmailSender,
         updatedAt: config.updatedAt
@@ -78,7 +78,7 @@ const updateConfig = async (req, res) => {
       twoFactorEnabled, 
       appName, 
       recoveryEmailSenderId,
-      inquiriesNotificationEmail,
+      inquiriesNotificationEmails,
       notificationEmailSenderId
     } = req.body;
 
@@ -120,12 +120,43 @@ const updateConfig = async (req, res) => {
       }
     }
 
-    // Validate inquiriesNotificationEmail if provided
-    if (inquiriesNotificationEmail !== undefined) {
-      if (inquiriesNotificationEmail !== null && inquiriesNotificationEmail.trim() !== '') {
+    // Validate inquiriesNotificationEmails if provided
+    let normalizedNotificationEmails;
+    if (inquiriesNotificationEmails !== undefined) {
+      if (inquiriesNotificationEmails === null) {
+        normalizedNotificationEmails = [];
+      } else if (!Array.isArray(inquiriesNotificationEmails)) {
+        res.status(400).json({ error: 'inquiriesNotificationEmails must be an array of email addresses' });
+        return;
+      } else {
         const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(inquiriesNotificationEmail.trim())) {
-          res.status(400).json({ error: 'inquiriesNotificationEmail must be a valid email address' });
+        const seen = new Set();
+        const invalid = [];
+        normalizedNotificationEmails = [];
+
+        for (const raw of inquiriesNotificationEmails) {
+          if (typeof raw !== 'string') {
+            invalid.push(String(raw));
+            continue;
+          }
+          const trimmed = raw.trim();
+          if (!trimmed) continue;
+          if (!emailRegex.test(trimmed)) {
+            invalid.push(trimmed);
+            continue;
+          }
+          const key = trimmed.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          normalizedNotificationEmails.push(trimmed);
+        }
+
+        if (invalid.length > 0) {
+          res.status(400).json({ error: `Invalid notification email(s): ${invalid.join(', ')}` });
+          return;
+        }
+        if (normalizedNotificationEmails.length > 10) {
+          res.status(400).json({ error: 'inquiriesNotificationEmails cannot contain more than 10 addresses' });
           return;
         }
       }
@@ -176,8 +207,8 @@ const updateConfig = async (req, res) => {
     if (recoveryEmailSenderId !== undefined) {
       updateData.recoveryEmailSenderId = recoveryEmailSenderId;
     }
-    if (inquiriesNotificationEmail !== undefined) {
-      updateData.inquiriesNotificationEmail = inquiriesNotificationEmail ? inquiriesNotificationEmail.trim() : null;
+    if (normalizedNotificationEmails !== undefined) {
+      updateData.inquiriesNotificationEmails = normalizedNotificationEmails;
     }
     if (notificationEmailSenderId !== undefined) {
       updateData.notificationEmailSenderId = notificationEmailSenderId;
@@ -210,7 +241,7 @@ const updateConfig = async (req, res) => {
           twoFactorEnabled: twoFactorEnabled !== undefined ? twoFactorEnabled : false,
           appName: appName !== undefined ? appName.trim() : 'Application',
           recoveryEmailSenderId: updateData.recoveryEmailSenderId,
-          inquiriesNotificationEmail: updateData.inquiriesNotificationEmail,
+          inquiriesNotificationEmails: updateData.inquiriesNotificationEmails || [],
           notificationEmailSenderId: updateData.notificationEmailSenderId
         }
       });
@@ -253,7 +284,7 @@ const updateConfig = async (req, res) => {
         appName: config.appName || 'Application',
         recoveryEmailSenderId: config.recoveryEmailSenderId,
         recoveryEmailSender: recoveryEmailSender,
-        inquiriesNotificationEmail: config.inquiriesNotificationEmail,
+        inquiriesNotificationEmails: config.inquiriesNotificationEmails || [],
         notificationEmailSenderId: config.notificationEmailSenderId,
         notificationEmailSender: notificationEmailSender,
         updatedAt: config.updatedAt
@@ -273,14 +304,36 @@ const sendNotificationTestEmail = async (req, res) => {
       id: 'test-id',
       projectName: 'Test Project',
       fullName: 'Test User',
-      email: 'test@example.com',
       company: 'Test Company',
+      role: 'Founder',
+      email: 'test@example.com',
+      phone: '+1 555 0100',
+      timezone: 'America/New_York',
+      contactMethod: 'email',
+      contactTime: 'Weekdays after 3pm',
       projectType: 'new_build',
+      projectCategory: 'saas',
+      description: 'A sample product used to preview the full quote notification email.',
+      goals: 'Validate that the richer summary reaches every configured recipient.',
+      users: 'Internal ops team',
+      metrics: 'Faster quote follow-up',
+      keyFeatures: ['Quote form', 'Admin dashboard', 'Email notifications'],
+      technologyIds: ['react', 'node', 'postgres'],
+      startDate: '2026-09-01',
+      endDate: '2026-12-01',
+      urgency: '3_6',
+      deadlineHard: false,
       budgetRange: '5k_15k',
+      fundingSource: 'Self-funded',
+      ndaRequested: false,
+      referral: 'Existing client',
+      notes: 'This is a test notification from App Settings.',
       createdAt: new Date().toISOString()
     };
 
-    const result = await sendQuoteInquiryNotification(dummyInquiry, []);
+    const result = await sendQuoteInquiryNotification(dummyInquiry, [
+      { originalname: 'brief.pdf' },
+    ]);
 
     if (!result) {
       res.status(400).json({ error: 'Notification settings are not fully configured' });
